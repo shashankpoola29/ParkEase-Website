@@ -1,0 +1,10 @@
+{
+  "description": "Find and reserve parking in Bengaluru by comparing lots, selecting a slot on a visual map, and paying for a convenient e-ticket.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
