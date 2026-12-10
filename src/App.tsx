@@ -1125,7 +1125,7 @@ function Slots({
               <div className="slot-row-wrap" key={row}>
                 <span className="row-label">{row}</span>
                 <div className="slot-row">
-                  {Array.from({ length: 12 }, (_, i) => `${row}${i + 1}`).map((id) => {
+                  {Array.from({ length: 12 }, (_, idx) => `${row}${idx + 1}`).map((id, i) => {
                     const baseState = liveMap[id]?.status || slotStates[id] || "available";
                     const state = selectedSlot === id ? "selected" : baseState;
                     return (
