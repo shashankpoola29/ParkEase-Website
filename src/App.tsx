@@ -1802,21 +1802,6 @@ function Admin({
   );
 }
 
-const slotStates: Record<string, string> = {
-  A2: "booked",
-  A5: "ev",
-  A8: "disabled",
-  A10: "booked",
-  B1: "booked",
-  B4: "ev",
-  B7: "booked",
-  B9: "disabled",
-  C3: "booked",
-  C6: "ev",
-  C8: "booked",
-  C10: "disabled",
-};
-
 export default function App() {
   const [screen, setScreen] = useState<Screen>("home");
   const [lots, setLots] = useState<Lot[]>(fallbackLots);
