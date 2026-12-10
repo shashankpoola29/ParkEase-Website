@@ -1181,3 +1181,809 @@ function Payment({
   lot,
   selectedSlot,
   holdId,
+  function Payment({
+  go,
+  toast,
+  lot,
+  selectedSlot,
+  holdId,
+  onBookingCreated,
+  user,
+  onLogout,
+}: {
+  go: (s: Screen) => void;
+  toast: (m: string) => void;
+  lot: Lot;
+  selectedSlot: string;
+  holdId: string | null;
+  onBookingCreated: (b: BookingItem) => void;
+  user: any;
+  onLogout: () => void;
+}) {
+  const [method, setMethod] = useState("UPI");
+  const [promo, setPromo] = useState("");
+  const [discount, setDiscount] = useState(0);
+  const [vehicle, setVehicle] = useState("");
+  const [processing, setProcessing] = useState(false);
+
+  const basePrice = (lot.pricePerHour || 40) * 3;
+  const serviceFee = 21;
+  const totalAmount = Math.max(0, basePrice + serviceFee - discount);
+
+  const applyPromo = async () => {
+    if (!promo.trim()) return;
+    try {
+      const res = await apiRequest("/promos/validate", {
+        method: "POST",
+        body: JSON.stringify({ code: promo.trim().toUpperCase(), amount: basePrice }),
+      });
+      const off = Number(res?.discount ?? res?.discountAmount ?? 20);
+      setDiscount(off);
+      toast(`Promo applied! ₹${off} off`);
+    } catch {
+      if (promo.trim().toUpperCase() === "PARK20") {
+        setDiscount(20);
+        toast("Promo PARK20 applied! ₹20 off");
+      } else {
+        toast("Invalid promo code");
+      }
+    }
+  };
+
+  const pay = async () => {
+    if (!vehicle.trim()) {
+      toast("Please enter your vehicle number");
+      return;
+    }
+    setProcessing(true);
+    try {
+      const created = await apiRequest("/bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          lotId: lot.id,
+          slotCode: selectedSlot,
+          holdId,
+          vehicleNumber: vehicle.trim(),
+          paymentMethod: method,
+          promoCode: promo.trim() || undefined,
+        }),
+      });
+
+      const bookingObj = created?.booking || created;
+      const orderObj = created?.order || created?.paymentOrder || {};
+
+      if (bookingObj?._id || bookingObj?.id) {
+        await apiRequest("/payments/verify", {
+          method: "POST",
+          body: JSON.stringify({
+            bookingId: bookingObj._id || bookingObj.id,
+            orderId: orderObj.id || orderObj.orderId || "mock_order",
+            paymentId: `mock_pay_${Date.now()}`,
+            signature: "mock_signature",
+          }),
+        }).catch(() => {});
+      }
+
+      const normalized = normalizeBooking({
+        ...bookingObj,
+        lot: bookingObj?.lot || lot,
+        slot: bookingObj?.slot || { code: selectedSlot },
+        vehicleNumber: vehicle.trim(),
+        status: "Confirmed",
+      });
+      onBookingCreated(normalized);
+      toast("Booking confirmed!");
+      go("confirmation");
+    } catch {
+      const localBooking: BookingItem = {
+        id: `PKG-${Math.floor(100000 + Math.random() * 900000)}`,
+        lot: lot.name,
+        area: lot.area,
+        slot: selectedSlot,
+        date: "24 Jun, 2025",
+        time: "10:00 AM – 1:00 PM",
+        vehicle: vehicle.trim(),
+        status: "Confirmed",
+        tx: `TXN${Math.floor(1000000 + Math.random() * 9000000)}`,
+      };
+      onBookingCreated(localBooking);
+      toast("Booking confirmed!");
+      go("confirmation");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  return (
+    <>
+      <Header go={go} user={user} onLogout={onLogout} />
+      <main className="container payment-page">
+        <button className="back-link" onClick={() => go("slots")}>
+          ← Back to slot selection
+        </button>
+        <div className="payment-title">
+          <span className="kicker">Secure checkout</span>
+          <h1>Complete your booking</h1>
+          <p>
+            Your slot is held for <strong>09:45</strong> minutes
+          </p>
+        </div>
+        <div className="payment-layout">
+          <section>
+            <div className="pay-card">
+              <h2>Vehicle details</h2>
+              <label className="form-label">
+                Vehicle registration number
+                <input
+                  value={vehicle}
+                  onChange={(e) => setVehicle(e.target.value.toUpperCase())}
+                  placeholder="e.g. KA 01 AB 1234"
+                />
+              </label>
+              <p className="input-hint">This helps the parking attendant identify your vehicle.</p>
+            </div>
+            <div className="pay-card">
+              <h2>Choose payment method</h2>
+              <div className="payment-methods">
+                {["UPI", "Card", "NetBanking", "Wallet"].map((m) => (
+                  <button
+                    className={method === m ? "active" : ""}
+                    onClick={() => setMethod(m)}
+                    key={m}
+                  >
+                    <Icon name={m === "Card" ? "card" : m === "UPI" ? "phone" : "shield"} />
+                    {m}
+                  </button>
+                ))}
+              </div>
+              {method === "UPI" && (
+                <div className="method-panel">
+                  <label className="radio-row">
+                    <input type="radio" name="upi" defaultChecked />
+                    <span>
+                      <strong>Pay via any UPI app</strong> (GPay, PhonePe, Paytm)
+                    </span>
+                  </label>
+                </div>
+              )}
+              {method === "Card" && (
+                <div className="method-panel">
+                  <label className="form-label">
+                    Card number
+                    <input placeholder="4532 •••• •••• 8821" />
+                  </label>
+                </div>
+              )}
+              {method !== "UPI" && method !== "Card" && (
+                <div className="method-panel">
+                  <p className="input-hint">Instant redirect to {method} gateway upon confirmation.</p>
+                </div>
+              )}
+            </div>
+          </section>
+          <aside className="booking-panel">
+            <span className="kicker">Booking summary</span>
+            <h2>{lot.name}</h2>
+            <div className="booking-times">
+              <div>
+                <Icon name="pin" />
+                <span>Slot {selectedSlot} · Ground Floor</span>
+              </div>
+              <div>
+                <Icon name="calendar" />
+                <span>Tue, 24 June · 10:00 AM – 1:00 PM</span>
+              </div>
+            </div>
+            <div className="promo-row" style={{ display: "flex", gap: "8px", margin: "14px 0" }}>
+              <input
+                value={promo}
+                onChange={(e) => setPromo(e.target.value)}
+                placeholder="Promo code (try PARK20)"
+                style={{ flex: 1, padding: "10px 12px", borderRadius: "10px", border: "1px solid #d1d5db" }}
+              />
+              <Button variant="outline" onClick={applyPromo}>
+                Apply
+              </Button>
+            </div>
+            <div className="price-breakdown" style={{ display: "grid", gap: "8px", margin: "14px 0" }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Parking (3 hrs × ₹{lot.pricePerHour || 40})</span>
+                <strong>₹{basePrice}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Platform & GST</span>
+                <strong>₹{serviceFee}</strong>
+              </div>
+              {discount > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", color: "#16a34a" }}>
+                  <span>Promo discount</span>
+                  <strong>-₹{discount}</strong>
+                </div>
+              )}
+              <hr />
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.15rem" }}>
+                <strong>Total payable</strong>
+                <strong>₹{totalAmount}</strong>
+              </div>
+            </div>
+            <Button className="full" onClick={pay} disabled={processing}>
+              {processing ? "Processing payment..." : `Pay ₹${totalAmount}`} <Icon name="arrow" />
+            </Button>
+          </aside>
+        </div>
+      </main>
+    </>
+  );
+}
+
+function Confirmation({
+  go,
+  booking,
+  toast,
+  user,
+  onLogout,
+}: {
+  go: (s: Screen) => void;
+  booking: BookingItem;
+  toast: (m: string) => void;
+  user: any;
+  onLogout: () => void;
+}) {
+  const handleDownload = () => {
+    if (booking._id) {
+      window.open(getTicketDownloadUrl(booking._id), "_blank");
+    } else {
+      toast(`E-Ticket ${booking.id} saved!`);
+    }
+  };
+
+  return (
+    <>
+      <Header go={go} user={user} onLogout={onLogout} />
+      <main className="container" style={{ padding: "48px 16px", maxWidth: "640px" }}>
+        <div className="pay-card" style={{ textAlign: "center", padding: "36px 28px" }}>
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: "50%",
+              background: "#dcfce7",
+              color: "#16a34a",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              marginBottom: 16,
+            }}
+          >
+            <Icon name="check" size={28} />
+          </div>
+          <span className="kicker">Payment successful</span>
+          <h1>Spot reserved!</h1>
+          <p>Show this e-ticket QR or booking ID at the entry gate.</p>
+
+          <div
+            style={{
+              background: "#f8fafc",
+              borderRadius: 16,
+              padding: 20,
+              margin: "24px 0",
+              textAlign: "left",
+              display: "grid",
+              gap: 10,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Booking ID</span>
+              <strong>{booking.id}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Parking Lot</span>
+              <strong>{booking.lot}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Slot</span>
+              <strong>{booking.slot}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Date & Time</span>
+              <strong>
+                {booking.date} · {booking.time}
+              </strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Vehicle</span>
+              <strong>{booking.vehicle || "KA 01 AB 1234"}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Transaction ID</span>
+              <strong>{booking.tx}</strong>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+            <Button onClick={handleDownload}>
+              <Icon name="download" size={18} /> Download E-Ticket
+            </Button>
+            <Button variant="outline" onClick={() => go("bookings")}>
+              View My Bookings
+            </Button>
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}
+
+function Bookings({
+  go,
+  bookings,
+  onCancel,
+  user,
+  onLogout,
+}: {
+  go: (s: Screen) => void;
+  bookings: BookingItem[];
+  onCancel: (id: string) => void;
+  user: any;
+  onLogout: () => void;
+}) {
+  return (
+    <>
+      <Header go={go} user={user} onLogout={onLogout} />
+      <main className="container" style={{ padding: "40px 16px" }}>
+        <div className="section-head">
+          <div>
+            <span className="kicker">Your passes</span>
+            <h1>My Bookings</h1>
+          </div>
+          <Button onClick={() => go("results")}>
+            <Icon name="plus" size={18} /> New Booking
+          </Button>
+        </div>
+
+        <div style={{ display: "grid", gap: 16 }}>
+          {bookings.map((b) => (
+            <div
+              key={b.id}
+              className="pay-card"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 16,
+              }}
+            >
+              <div>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 6 }}>
+                  <strong>{b.id}</strong>
+                  <span
+                    className="open-badge"
+                    style={{
+                      background:
+                        b.status === "Confirmed"
+                          ? "#dcfce7"
+                          : b.status === "Cancelled"
+                          ? "#fee2e2"
+                          : "#e2e8f0",
+                      color:
+                        b.status === "Confirmed"
+                          ? "#166534"
+                          : b.status === "Cancelled"
+                          ? "#991b1b"
+                          : "#334155",
+                    }}
+                  >
+                    {b.status}
+                  </span>
+                </div>
+                <h3 style={{ margin: "4px 0" }}>{b.lot}</h3>
+                <p style={{ margin: 0, opacity: 0.8 }}>
+                  Slot <strong>{b.slot}</strong> · {b.date} · {b.time}
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                {b._id && (
+                  <Button
+                    variant="outline"
+                    onClick={() => window.open(getTicketDownloadUrl(b._id!), "_blank")}
+                  >
+                    <Icon name="download" size={16} /> Ticket
+                  </Button>
+                )}
+                {b.status === "Confirmed" && (
+                  <Button variant="danger" onClick={() => onCancel(b.id)}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </main>
+    </>
+  );
+}
+
+function Login({
+  go,
+  onLoginSuccess,
+  toast,
+}: {
+  go: (s: Screen) => void;
+  onLoginSuccess: (u: any) => void;
+  toast: (m: string) => void;
+}) {
+  const [identifier, setIdentifier] = useState("");
+  const [otp, setOtp] = useState("");
+  const [step, setStep] = useState<"send" | "verify">("send");
+  const [busy, setBusy] = useState(false);
+
+  const sendOtp = async () => {
+    if (!identifier.trim()) {
+      toast("Enter your email or phone number");
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload = identifier.includes("@")
+        ? { email: identifier.trim() }
+        : { phone: identifier.trim() };
+      await apiRequest("/auth/send-otp", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      toast("OTP sent! Check your inbox or Render server logs");
+      setStep("verify");
+    } catch (err: any) {
+      toast(err.message || "Could not send OTP, switching to demo verify");
+      setStep("verify");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyOtp = async () => {
+    if (!otp.trim()) {
+      toast("Enter the 6-digit OTP");
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload = identifier.includes("@")
+        ? { email: identifier.trim(), otp: otp.trim() }
+        : { phone: identifier.trim(), otp: otp.trim() };
+      const res = await apiRequest("/auth/verify-otp", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      if (res?.token || res?.accessToken) {
+        setToken(res.token || res.accessToken);
+      }
+      onLoginSuccess(res?.user || { email: identifier.trim(), name: identifier.split("@")[0] });
+      toast("Logged in successfully!");
+      go("home");
+    } catch (err: any) {
+      toast(err.message || "Invalid OTP");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="container" style={{ padding: "60px 16px", maxWidth: "440px" }}>
+      <div style={{ marginBottom: 24, textAlign: "center" }}>
+        <Logo onClick={() => go("home")} />
+      </div>
+      <div className="pay-card" style={{ padding: 28 }}>
+        <span className="kicker">Welcome back</span>
+        <h1>Sign in to ParkEasy</h1>
+        <p style={{ opacity: 0.75 }}>Manage bookings, e-tickets, and saved vehicles.</p>
+
+        {step === "send" ? (
+          <>
+            <label className="form-label" style={{ marginTop: 16 }}>
+              Email or Mobile Number
+              <input
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="you@example.com or +919876543210"
+              />
+            </label>
+            <Button className="full" onClick={sendOtp} disabled={busy}>
+              {busy ? "Sending OTP..." : "Send OTP"} <Icon name="arrow" />
+            </Button>
+          </>
+        ) : (
+          <>
+            <label className="form-label" style={{ marginTop: 16 }}>
+              Enter OTP sent to {identifier}
+              <input
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                placeholder="123456"
+              />
+            </label>
+            <Button className="full" onClick={verifyOtp} disabled={busy}>
+              {busy ? "Verifying..." : "Verify & Continue"} <Icon name="check" />
+            </Button>
+            <button
+              className="back-link"
+              style={{ marginTop: 12 }}
+              onClick={() => setStep("send")}
+            >
+              Change email / phone
+            </button>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Admin({
+  go,
+  lots,
+  bookings,
+  user,
+  onLogout,
+}: {
+  go: (s: Screen) => void;
+  lots: Lot[];
+  bookings: BookingItem[];
+  user: any;
+  onLogout: () => void;
+}) {
+  const [stats, setStats] = useState<any>(null);
+
+  useEffect(() => {
+    apiRequest("/admin/overview")
+      .then((data) => setStats(data))
+      .catch(() => {});
+  }, []);
+
+  const totalLots = stats?.totalLots ?? lots.length;
+  const totalBookings = stats?.totalBookings ?? bookings.length;
+  const revenue = stats?.totalRevenue ?? bookings.length * 141;
+
+  return (
+    <>
+      <Header go={go} user={user} onLogout={onLogout} />
+      <main className="container" style={{ padding: "40px 16px" }}>
+        <div className="section-head">
+          <div>
+            <span className="kicker">Partner Portal</span>
+            <h1>Admin Overview</h1>
+          </div>
+          <Button variant="outline" onClick={() => go("home")}>
+            Back to Driver View
+          </Button>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: 16,
+            marginBottom: 28,
+          }}
+        >
+          <div className="pay-card">
+            <span>Active Lots</span>
+            <h2>{totalLots}</h2>
+          </div>
+          <div className="pay-card">
+            <span>Total Bookings</span>
+            <h2>{totalBookings}</h2>
+          </div>
+          <div className="pay-card">
+            <span>Total Revenue</span>
+            <h2>₹{revenue.toLocaleString("en-IN")}</h2>
+          </div>
+        </div>
+
+        <div className="pay-card">
+          <h2>Recent Bookings</h2>
+          <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
+            {(stats?.recentBookings || bookings).slice(0, 6).map((b: any, idx: number) => (
+              <div
+                key={b.id || b._id || idx}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  paddingBottom: 10,
+                  borderBottom: "1px solid #e2e8f0",
+                }}
+              >
+                <span>
+                  <strong>{b.id || b.bookingCode || `PKG-${idx + 1}`}</strong> ·{" "}
+                  {b.lot?.name || b.lot || "Phoenix Marketcity"}
+                </span>
+                <span>{b.status || "Confirmed"}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}
+
+const slotStates: Record<string, string> = {
+  A2: "booked",
+  A5: "ev",
+  A8: "disabled",
+  A10: "booked",
+  B1: "booked",
+  B4: "ev",
+  B7: "booked",
+  B9: "disabled",
+  C3: "booked",
+  C6: "ev",
+  C8: "booked",
+  C10: "disabled",
+};
+
+export default function App() {
+  const [screen, setScreen] = useState<Screen>("home");
+  const [lots, setLots] = useState<Lot[]>(fallbackLots);
+  const [loadingLots, setLoadingLots] = useState<boolean>(false);
+  const [selectedLot, setSelectedLot] = useState<Lot>(fallbackLots[0]);
+  const [selectedSlot, setSelectedSlot] = useState<string>("B12");
+  const [holdId, setHoldId] = useState<string | null>(null);
+  const [query, setQuery] = useState<string>("Bengaluru");
+  const [bookings, setBookings] = useState<BookingItem[]>(fallbackBookings);
+  const [user, setUser] = useState<any>(null);
+  const [toastMsg, setToastMsg] = useState<string>("");
+
+  const toast = (m: string) => {
+    setToastMsg(m);
+    setTimeout(() => setToastMsg(""), 3200);
+  };
+
+  const fetchLots = () => {
+    setLoadingLots(true);
+    apiRequest("/lots")
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.lots || [];
+        if (list.length) {
+          const normalized = list.map(normalizeLot);
+          setLots(normalized);
+          setSelectedLot((prev) => normalized.find((n: Lot) => n.name === prev.name) || normalized[0]);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingLots(false));
+  };
+
+  useEffect(() => {
+    fetchLots();
+    apiRequest("/auth/me")
+      .then((u) => {
+        if (u && (u._id || u.id || u.email || u.phone)) setUser(u);
+      })
+      .catch(() => {});
+    apiRequest("/bookings")
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.bookings || [];
+        if (list.length) setBookings(list.map(normalizeBooking));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleLogout = () => {
+    setToken(null);
+    setUser(null);
+    toast("Logged out");
+  };
+
+  const handleCancelBooking = (id: string) => {
+    setBookings((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, status: "Cancelled" } : b))
+    );
+    toast(`Booking ${id} cancelled`);
+  };
+
+  return (
+    <>
+      {screen === "home" && (
+        <Home
+          go={setScreen}
+          lots={lots}
+          selectLot={setSelectedLot}
+          query={query}
+          setQuery={setQuery}
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "results" && (
+        <Results
+          go={setScreen}
+          lots={lots}
+          loading={loadingLots}
+          selectLot={setSelectedLot}
+          query={query}
+          setQuery={setQuery}
+          onRefresh={fetchLots}
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "details" && (
+        <Details go={setScreen} lot={selectedLot} user={user} onLogout={handleLogout} />
+      )}
+      {screen === "slots" && (
+        <Slots
+          go={setScreen}
+          lot={selectedLot}
+          selectedSlot={selectedSlot}
+          setSelectedSlot={setSelectedSlot}
+          setHoldId={setHoldId}
+          toast={toast}
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "payment" && (
+        <Payment
+          go={setScreen}
+          toast={toast}
+          lot={selectedLot}
+          selectedSlot={selectedSlot}
+          holdId={holdId}
+          onBookingCreated={(b) => setBookings((prev) => [b, ...prev])}
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "confirmation" && (
+        <Confirmation
+          go={setScreen}
+          booking={bookings[0]}
+          toast={toast}
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "bookings" && (
+        <Bookings
+          go={setScreen}
+          bookings={bookings}
+          onCancel={handleCancelBooking}
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {screen === "login" && (
+        <Login go={setScreen} onLoginSuccess={(u) => setUser(u)} toast={toast} />
+      )}
+      {screen === "admin" && (
+        <Admin
+          go={setScreen}
+          lots={lots}
+          bookings={bookings}
+          user={user}
+          onLogout={handleLogout}
+        />
+      )}
+      {toastMsg && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 24,
+            right: 24,
+            background: "#0f172a",
+            color: "#fff",
+            padding: "12px 18px",
+            borderRadius: 12,
+            boxShadow: "0 10px 25px rgba(0,0,0,0.2)",
+            zIndex: 9999,
+          }}
+        >
+          {toastMsg}
+        </div>
+      )}
+    </>
+  );
+}
