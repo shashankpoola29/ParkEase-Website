@@ -903,11 +903,20 @@ function Details({
   vehicleType?: string;
 }) {
   const [floor, setFloor] = useState("Ground Floor");
-  const baseRate = lot.pricePerHour || 40;
-  const rate = getHourlyRateForVehicle(lot, vehicleType);
+  const activeLot = lot || fallbackLots[0];
+  const baseRate = activeLot.pricePerHour || 40;
+  const vType = (vehicleType || "Car").toLowerCase();
   const bikeRate = Math.max(10, Math.round(baseRate * 0.5));
   const suvRate = Math.round(baseRate * 1.35);
   const evRate = Math.round(baseRate * 1.15);
+  const rate =
+    vType === "bike"
+      ? bikeRate
+      : vType === "suv"
+      ? suvRate
+      : vType === "ev"
+      ? evRate
+      : baseRate;
 
   return (
     <>
@@ -917,7 +926,7 @@ function Details({
           ← Back to results
         </button>
         <div className="gallery">
-          <img className="gallery-main" src={lot.image} alt={`${lot.name} parking`} />
+          <img className="gallery-main" src={activeLot.image} alt={`${activeLot.name} parking`} />
           <img src={photos[2]} alt="Parking entry" />
           <img src={photos[3]} alt="Covered parking" />
           <button>
@@ -932,12 +941,12 @@ function Details({
                   <span className="open-badge">Open 24 hours</span>
                   <span className="rating">
                     <Icon name="star" size={13} />
-                    {lot.rating} · 426 reviews
+                    {activeLot.rating} · 426 reviews
                   </span>
                 </div>
-                <h1>{lot.name}</h1>
+                <h1>{activeLot.name}</h1>
                 <p>
-                  <Icon name="pin" size={17} /> {lot.area}, Bengaluru · {lot.distance}
+                  <Icon name="pin" size={17} /> {activeLot.area}, Bengaluru · {activeLot.distance}
                 </p>
               </div>
             </div>
@@ -963,7 +972,7 @@ function Details({
               <div className="block-head">
                 <h2>Location & Entry Gate</h2>
                 <a
-                  href={getGoogleMapsNavUrl(lot)}
+                  href={getGoogleMapsNavUrl(activeLot)}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{
@@ -979,16 +988,16 @@ function Details({
                 </a>
               </div>
               <iframe
-                title={`Map to ${lot.name}`}
+                title={`Map to ${activeLot.name}`}
                 width="100%"
                 height="240"
                 style={{ border: 0, borderRadius: 12, marginTop: 12 }}
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
-                src={getGoogleMapsEmbedUrl(lot)}
+                src={getGoogleMapsEmbedUrl(activeLot)}
               />
               <p style={{ fontSize: 13, opacity: 0.75, marginTop: 8 }}>
-                Entry Tip: Follow signs for {lot.name} Main Basement Ramp ({lot.area}, Bengaluru).
+                Entry Tip: Follow signs for {activeLot.name} Main Basement Ramp ({activeLot.area}, Bengaluru).
               </p>
             </div>
             <div className="detail-block">
@@ -1017,7 +1026,7 @@ function Details({
               <div className="block-head">
                 <h2>What drivers say</h2>
                 <span>
-                  {lot.rating} <Icon name="star" size={15} />
+                  {activeLot.rating} <Icon name="star" size={15} />
                 </span>
               </div>
               <div className="review">
@@ -1065,7 +1074,7 @@ function Details({
                 <Icon name="check" />
               </span>
               <div>
-                <strong>{lot.slots} slots available</strong>
+                <strong>{activeLot.slots} slots available</strong>
                 <small>Free cancellation up to 1 hour before</small>
               </div>
             </div>
@@ -1073,7 +1082,7 @@ function Details({
               Select a {vehicleType.toLowerCase()} slot <Icon name="arrow" />
             </Button>
             <a
-              href={getGoogleMapsNavUrl(lot)}
+              href={getGoogleMapsNavUrl(activeLot)}
               target="_blank"
               rel="noopener noreferrer"
               className="btn outline full"
