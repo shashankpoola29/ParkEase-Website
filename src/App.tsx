@@ -1132,6 +1132,8 @@ function Slots({
   user,
   onLogout,
   bookings = [],
+  vehicleType = "Car",
+  setVehicleType,
 }: {
   go: (s: Screen) => void;
   lot: Lot;
@@ -1142,16 +1144,48 @@ function Slots({
   user: any;
   onLogout: () => void;
   bookings?: BookingItem[];
+  vehicleType?: string;
+  setVehicleType?: (v: string) => void;
 }) {
   const [floor, setFloor] = useState("Ground");
+  const [localVehicle, setLocalVehicle] = useState(vehicleType);
   const [liveMap, setLiveMap] = useState<Record<string, { status: string; id?: string }>>({});
   const [holding, setHolding] = useState(false);
+
+  const activeLot = lot || fallbackLots[0];
+  const activeVehicle = setVehicleType ? vehicleType : localVehicle;
+  const handleVehicleSwitch = (v: string) => {
+    setLocalVehicle(v);
+    if (setVehicleType) setVehicleType(v);
+  };
+
+  const vKey = (activeVehicle || "Car").toLowerCase();
+  const baseRate = activeLot.pricePerHour || 40;
+  const hourlyRate =
+    vKey === "bike"
+      ? Math.max(10, Math.round(baseRate * 0.5))
+      : vKey === "suv"
+      ? Math.round(baseRate * 1.35)
+      : vKey === "ev"
+      ? Math.round(baseRate * 1.15)
+      : baseRate;
+  const serviceFee = vKey === "bike" ? 9 : 21;
+  const totalAmount = hourlyRate * 3 + serviceFee;
+
+  const baySpec =
+    vKey === "bike"
+      ? { width: 46, height: 76, label: "BIKE" }
+      : vKey === "suv"
+      ? { width: 74, height: 108, label: "SUV" }
+      : vKey === "ev"
+      ? { width: 68, height: 102, label: "EV" }
+      : { width: 66, height: 100, label: "CAR" };
 
   const bookedSet = useMemo(() => {
     const set = new Set<string>();
     bookings.forEach((b) => {
       if (
-        b.lot?.toLowerCase() === lot.name?.toLowerCase() &&
+        b.lot?.toLowerCase() === activeLot.name?.toLowerCase() &&
         b.status?.toLowerCase() !== "cancelled" &&
         b.slot
       ) {
@@ -1160,14 +1194,14 @@ function Slots({
     });
     try {
       const saved = JSON.parse(localStorage.getItem("parkease_booked_slots") || "{}");
-      (saved[lot.name] || []).forEach((s: string) => set.add(s.toUpperCase()));
+      (saved[activeLot.name] || []).forEach((s: string) => set.add(s.toUpperCase()));
     } catch {}
     return set;
-  }, [bookings, lot.name]);
+  }, [bookings, activeLot.name]);
 
   useEffect(() => {
-    if (!lot.id) return;
-    apiRequest(`/lots/${lot.id}/slots?floor=${encodeURIComponent(floor)}`)
+    if (!activeLot.id) return;
+    apiRequest(`/lots/${activeLot.id}/slots?floor=${encodeURIComponent(floor)}`)
       .then((res) => {
         const list = Array.isArray(res) ? res : res?.slots || [];
         const map: Record<string, { status: string; id?: string }> = {};
@@ -1188,7 +1222,7 @@ function Slots({
         if (Object.keys(map).length) setLiveMap(map);
       })
       .catch(() => {});
-  }, [lot.id, floor]);
+  }, [activeLot.id, floor]);
 
   useEffect(() => {
     const allSlots = ["A", "B", "C"].flatMap((r) =>
@@ -1225,10 +1259,11 @@ function Slots({
       const hold = await apiRequest("/slots/hold", {
         method: "POST",
         body: JSON.stringify({
-          lotId: lot.id,
+          lotId: activeLot.id,
           slotId: slotInfo?.id || selectedSlot,
           slotCode: selectedSlot,
           floor,
+          vehicleType: activeVehicle,
         }),
       });
       setHoldId(hold?._id || hold?.id || hold?.holdId || null);
@@ -1236,12 +1271,40 @@ function Slots({
       setHoldId(null);
     } finally {
       setHolding(false);
-      toast(`Slot ${selectedSlot} held for 10 minutes`);
+      toast(`Slot ${selectedSlot} (${activeVehicle}) held for 10 minutes`);
       go("payment");
     }
   };
 
-  const totalAmount = (lot.pricePerHour || 40) * 3 + 21;
+  const renderVehicleSilhouette = (type: string) => {
+    const t = type.toLowerCase();
+    if (t === "bike") {
+      return (
+        <svg width="16" height="28" viewBox="0 0 16 28" fill="none" aria-hidden="true">
+          <rect x="6" y="1" width="4" height="6" rx="2" fill="currentColor" />
+          <path d="M2 8H14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="4" y="7" width="8" height="12" rx="4" fill="currentColor" opacity="0.85" />
+          <rect x="6" y="20" width="4" height="7" rx="2" fill="currentColor" />
+        </svg>
+      );
+    }
+    if (t === "suv") {
+      return (
+        <svg width="24" height="34" viewBox="0 0 24 34" fill="none" aria-hidden="true">
+          <rect x="3" y="2" width="18" height="30" rx="5" stroke="currentColor" strokeWidth="2" />
+          <rect x="5" y="7" width="14" height="6" rx="2" fill="currentColor" opacity="0.35" />
+          <rect x="5" y="15" width="14" height="11" rx="2" fill="currentColor" opacity="0.25" />
+        </svg>
+      );
+    }
+    return (
+      <svg width="22" height="32" viewBox="0 0 22 32" fill="none" aria-hidden="true">
+        <rect x="3" y="2" width="16" height="28" rx="6" stroke="currentColor" strokeWidth="2" />
+        <rect x="5" y="7" width="12" height="5" rx="2" fill="currentColor" opacity="0.35" />
+        <rect x="5" y="20" width="12" height="4" rx="1.5" fill="currentColor" opacity="0.35" />
+      </svg>
+    );
+  };
 
   return (
     <>
@@ -1253,15 +1316,30 @@ function Slots({
               <button className="back-link" onClick={() => go("details")}>
                 ← Back to lot details
               </button>
-              <h1>Choose your parking slot</h1>
-              <p>{lot.name} · Tue, 24 Jun · 10:00 AM – 1:00 PM</p>
+              <h1>Choose your {activeVehicle.toLowerCase()} slot</h1>
+              <p>
+                {activeLot.name} · Tue, 24 Jun · 10:00 AM – 1:00 PM · ₹{hourlyRate}/hr
+              </p>
             </div>
-            <div className="floor-select">
-              {["Ground", "Level 1", "Level 2"].map((f) => (
-                <button className={floor === f ? "active" : ""} onClick={() => setFloor(f)} key={f}>
-                  {f}
-                </button>
-              ))}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+              <div className="floor-select">
+                {["Bike", "Car", "SUV", "EV"].map((v) => (
+                  <button
+                    className={activeVehicle.toLowerCase() === v.toLowerCase() ? "active" : ""}
+                    onClick={() => handleVehicleSwitch(v)}
+                    key={v}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+              <div className="floor-select">
+                {["Ground", "Level 1", "Level 2"].map((f) => (
+                  <button className={floor === f ? "active" : ""} onClick={() => setFloor(f)} key={f}>
+                    {f}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
           <div className="legend">
@@ -1283,7 +1361,9 @@ function Slots({
               <span className="entry">
                 ENTRY <Icon name="arrow" size={16} />
               </span>
-              <span>{floor.toUpperCase()} FLOOR · ZONE A</span>
+              <span>
+                {floor.toUpperCase()} FLOOR · {baySpec.label} ZONE A
+              </span>
               <span className="exit">
                 EXIT <Icon name="arrow" size={16} />
               </span>
@@ -1300,22 +1380,37 @@ function Slots({
                     const baseState = isLocallyBooked
                       ? "booked"
                       : liveMap[id]?.status || slotStates[id] || "available";
-                    const state =
-                      ["booked", "disabled"].includes(baseState)
-                        ? baseState
-                        : selectedSlot === id
-                        ? "selected"
-                        : baseState;
+                    const state = ["booked", "disabled"].includes(baseState)
+                      ? baseState
+                      : selectedSlot === id
+                      ? "selected"
+                      : baseState;
                     return (
                       <button
                         disabled={["booked", "disabled"].includes(state)}
                         onClick={() => setSelectedSlot(id)}
                         className={`parking-slot ${state}`}
+                        style={{
+                          minWidth: baySpec.width,
+                          width: baySpec.width,
+                          minHeight: baySpec.height,
+                          padding: "6px 4px",
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                        }}
                         key={id}
                       >
-                        <span>{state === "ev" && <Icon name="bolt" size={14} />}</span>
+                        <span style={{ opacity: state === "available" ? 0.45 : 0.9 }}>
+                          {state === "ev" ? (
+                            <Icon name="bolt" size={14} />
+                          ) : (
+                            renderVehicleSilhouette(activeVehicle)
+                          )}
+                        </span>
                         <strong>{id}</strong>
-                        <small>{ri === 2 && i === 0 ? "♿" : "CAR"}</small>
+                        <small>{ri === 2 && i === 0 ? "♿" : baySpec.label}</small>
                       </button>
                     );
                   })}
@@ -1331,7 +1426,10 @@ function Slots({
           <div className="container slot-summary-inner">
             <div>
               <span>
-                Selected slot<strong>{selectedSlot}</strong>
+                Selected slot
+                <strong>
+                  {selectedSlot} ({activeVehicle})
+                </strong>
               </span>
               <span>
                 Time<strong>10:00 AM – 1:00 PM</strong>
@@ -1379,9 +1477,20 @@ function Payment({
   const [vehicle, setVehicle] = useState("");
   const [processing, setProcessing] = useState(false);
 
-  const hourlyRate = getHourlyRateForVehicle(lot, vehicleType);
+  const activeLot = lot || fallbackLots[0];
+  const baseRate = activeLot.pricePerHour || 40;
+  const vType = (vehicleType || "Car").toLowerCase();
+  const hourlyRate =
+    vType === "bike"
+      ? Math.max(10, Math.round(baseRate * 0.5))
+      : vType === "suv"
+      ? Math.round(baseRate * 1.35)
+      : vType === "ev"
+      ? Math.round(baseRate * 1.15)
+      : baseRate;
+
   const basePrice = hourlyRate * 3;
-  const serviceFee = vehicleType.toLowerCase() === "bike" ? 9 : 21;
+  const serviceFee = vType === "bike" ? 9 : 21;
   const totalAmount = Math.max(0, basePrice + serviceFee - discount);
 
   const markSlotAsBookedLocally = (lotName: string, slotCode: string) => {
@@ -1425,7 +1534,7 @@ function Payment({
       const created = await apiRequest("/bookings", {
         method: "POST",
         body: JSON.stringify({
-          lotId: lot.id,
+          lotId: activeLot.id,
           slotCode: selectedSlot,
           holdId,
           vehicleNumber: vehicle.trim(),
@@ -1450,11 +1559,11 @@ function Payment({
         }).catch(() => {});
       }
 
-      markSlotAsBookedLocally(lot.name, selectedSlot);
+      markSlotAsBookedLocally(activeLot.name, selectedSlot);
 
       const normalized = normalizeBooking({
         ...bookingObj,
-        lot: bookingObj?.lot || lot,
+        lot: bookingObj?.lot || activeLot,
         slot: bookingObj?.slot || { code: selectedSlot },
         vehicleNumber: vehicle.trim(),
         status: "Confirmed",
@@ -1463,12 +1572,12 @@ function Payment({
       toast("Booking confirmed!");
       go("confirmation");
     } catch {
-      markSlotAsBookedLocally(lot.name, selectedSlot);
+      markSlotAsBookedLocally(activeLot.name, selectedSlot);
 
       const localBooking: BookingItem = {
         id: `PKG-${Math.floor(100000 + Math.random() * 900000)}`,
-        lot: lot.name,
-        area: lot.area,
+        lot: activeLot.name,
+        area: activeLot.area,
         slot: selectedSlot,
         date: "24 Jun, 2025",
         time: "10:00 AM – 1:00 PM",
@@ -1553,7 +1662,7 @@ function Payment({
           </section>
           <aside className="booking-panel">
             <span className="kicker">Booking summary</span>
-            <h2>{lot.name}</h2>
+            <h2>{activeLot.name}</h2>
             <div className="booking-times">
               <div>
                 <Icon name="pin" />
