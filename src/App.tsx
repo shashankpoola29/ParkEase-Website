@@ -61,7 +61,7 @@ const fallbackLots: Lot[] = [
     distance: "1.2 km",
     rating: "4.8",
     slots: 42,
-    pricePerHour: 40,
+    pricePerHour: 60,
     image: photos[0],
     covered: true,
     ev: true,
@@ -72,7 +72,7 @@ const fallbackLots: Lot[] = [
     distance: "3.8 km",
     rating: "4.7",
     slots: 68,
-    pricePerHour: 40,
+    pricePerHour: 80,
     image: photos[1],
     covered: true,
     ev: true,
@@ -83,7 +83,7 @@ const fallbackLots: Lot[] = [
     distance: "0.6 km",
     rating: "4.6",
     slots: 19,
-    pricePerHour: 40,
+    pricePerHour: 30,
     image: photos[2],
     covered: false,
     ev: false,
@@ -105,7 +105,7 @@ const fallbackLots: Lot[] = [
     distance: "4.2 km",
     rating: "4.8",
     slots: 53,
-    pricePerHour: 40,
+    pricePerHour: 50,
     image: photos[4],
     covered: true,
     ev: true,
@@ -116,7 +116,7 @@ const fallbackLots: Lot[] = [
     distance: "0.9 km",
     rating: "4.3",
     slots: 12,
-    pricePerHour: 40,
+    pricePerHour: 20,
     image: photos[5],
     covered: false,
     ev: false,
@@ -421,13 +421,23 @@ function SearchBox({
   compact = false,
   query,
   setQuery,
+  vehicleType,
+  setVehicleType,
 }: {
   onSearch: () => void;
   compact?: boolean;
   query: string;
   setQuery: (q: string) => void;
+  vehicleType?: string;
+  setVehicleType?: (v: string) => void;
 }) {
-  const [vehicle, setVehicle] = useState("Car");
+  const [localVehicle, setLocalVehicle] = useState("Car");
+  const activeVehicle = vehicleType ?? localVehicle;
+  const handleVehicleChange = (v: string) => {
+    setLocalVehicle(v);
+    if (setVehicleType) setVehicleType(v);
+  };
+
   return (
     <div className={`search-box ${compact ? "compact" : ""}`}>
       <label>
@@ -469,8 +479,8 @@ function SearchBox({
           <div>
             <Icon name="car" />
             <select
-              value={vehicle}
-              onChange={(e) => setVehicle(e.target.value)}
+              value={activeVehicle}
+              onChange={(e) => handleVehicleChange(e.target.value)}
               aria-label="Vehicle type"
             >
               <option>Bike</option>
@@ -487,7 +497,6 @@ function SearchBox({
     </div>
   );
 }
-
 function LotCard({
   lot,
   onClick,
@@ -548,6 +557,8 @@ function Home({
   setQuery,
   user,
   onLogout,
+  vehicleType,
+  setVehicleType,
 }: {
   go: (s: Screen) => void;
   lots: Lot[];
@@ -556,6 +567,8 @@ function Home({
   setQuery: (q: string) => void;
   user: any;
   onLogout: () => void;
+  vehicleType?: string;
+  setVehicleType?: (v: string) => void;
 }) {
   return (
     <>
@@ -577,7 +590,13 @@ function Home({
               Find and reserve secure parking spots in seconds. No circling, no stress, no
               surprises.
             </p>
-            <SearchBox onSearch={() => go("results")} query={query} setQuery={setQuery} />
+            <SearchBox
+              onSearch={() => go("results")}
+              query={query}
+              setQuery={setQuery}
+              vehicleType={vehicleType}
+              setVehicleType={setVehicleType}
+            />
             <div className="hero-trust">
               <div className="avatars">
                 <span>A</span>
@@ -875,14 +894,21 @@ function Details({
   lot,
   user,
   onLogout,
+  vehicleType = "Car",
 }: {
   go: (s: Screen) => void;
   lot: Lot;
   user: any;
   onLogout: () => void;
+  vehicleType?: string;
 }) {
   const [floor, setFloor] = useState("Ground Floor");
-  const rate = lot.pricePerHour || 40;
+  const baseRate = lot.pricePerHour || 40;
+  const rate = getHourlyRateForVehicle(lot, vehicleType);
+  const bikeRate = Math.max(10, Math.round(baseRate * 0.5));
+  const suvRate = Math.round(baseRate * 1.35);
+  const evRate = Math.round(baseRate * 1.15);
+
   return (
     <>
       <Header go={go} user={user} onLogout={onLogout} />
@@ -974,13 +1000,14 @@ function Details({
                   <span>Daily max</span>
                 </div>
                 {[
-                  ["Bike", `₹${Math.round(rate / 2)}`, `₹${rate * 4}`],
-                  ["Car / SUV", `₹${rate}`, `₹${rate * 8}`],
-                  ["EV", `₹${rate}`, `₹${rate * 8}`],
+                  ["Bike", `₹${bikeRate}`, `₹${bikeRate * 4}`],
+                  ["Car", `₹${baseRate}`, `₹${baseRate * 8}`],
+                  ["SUV", `₹${suvRate}`, `₹${suvRate * 8}`],
+                  ["EV", `₹${evRate}`, `₹${evRate * 8}`],
                 ].map((r) => (
                   <div key={r[0]}>
-                    {r.map((v) => (
-                      <span key={v}>{v}</span>
+                    {r.map((v, idx) => (
+                      <span key={`${r[0]}-${idx}`}>{v}</span>
                     ))}
                   </div>
                 ))}
@@ -1007,7 +1034,7 @@ function Details({
             </div>
           </section>
           <aside className="booking-panel">
-            <span className="kicker">Reserve your space</span>
+            <span className="kicker">Reserve your space · {vehicleType}</span>
             <h2>
               ₹{rate} <small>/ hour</small>
             </h2>
@@ -1022,7 +1049,7 @@ function Details({
               </div>
               <div>
                 <Icon name="car" />
-                <span>Car</span>
+                <span>{vehicleType}</span>
               </div>
             </div>
             <label>Choose floor</label>
@@ -1043,7 +1070,7 @@ function Details({
               </div>
             </div>
             <Button className="full" onClick={() => go("slots")}>
-              Select a slot <Icon name="arrow" />
+              Select a {vehicleType.toLowerCase()} slot <Icon name="arrow" />
             </Button>
             <a
               href={getGoogleMapsNavUrl(lot)}
@@ -1315,8 +1342,7 @@ function Slots({
       </main>
     </>
   );
-}
-  function Payment({
+}function Payment({
   go,
   toast,
   lot,
@@ -1325,6 +1351,7 @@ function Slots({
   onBookingCreated,
   user,
   onLogout,
+  vehicleType = "Car",
 }: {
   go: (s: Screen) => void;
   toast: (m: string) => void;
@@ -1334,6 +1361,7 @@ function Slots({
   onBookingCreated: (b: BookingItem) => void;
   user: any;
   onLogout: () => void;
+  vehicleType?: string;
 }) {
   const [method, setMethod] = useState("UPI");
   const [promo, setPromo] = useState("");
@@ -1341,8 +1369,9 @@ function Slots({
   const [vehicle, setVehicle] = useState("");
   const [processing, setProcessing] = useState(false);
 
-  const basePrice = (lot.pricePerHour || 40) * 3;
-  const serviceFee = 21;
+  const hourlyRate = getHourlyRateForVehicle(lot, vehicleType);
+  const basePrice = hourlyRate * 3;
+  const serviceFee = vehicleType.toLowerCase() === "bike" ? 9 : 21;
   const totalAmount = Math.max(0, basePrice + serviceFee - discount);
 
   const markSlotAsBookedLocally = (lotName: string, slotCode: string) => {
@@ -1390,6 +1419,7 @@ function Slots({
           slotCode: selectedSlot,
           holdId,
           vehicleNumber: vehicle.trim(),
+          vehicleType,
           paymentMethod: method,
           promoCode: promo.trim() || undefined,
         }),
@@ -1433,138 +1463,6 @@ function Slots({
         date: "24 Jun, 2025",
         time: "10:00 AM – 1:00 PM",
         vehicle: vehicle.trim(),
-        status: "Confirmed",
-        tx: `TXN${Math.floor(1000000 + Math.random() * 9000000)}`,
-      };
-      onBookingCreated(localBooking);
-      toast("Booking confirmed!");
-      go("confirmation");
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  return (
-    <>
-      <Header go={go} user={user} onLogout={onLogout} />
-      <main className="container payment-page">
-        <button className="back-link" onClick={() => go("slots")}>
-          ← Back to slot selection
-        </button>
-        <div className="payment-title">
-          <span className="kicker">Secure checkout</span>
-          <h1>Complete your booking</h1>
-          <p>
-            Your slot is held for <strong>09:45</strong> minutes
-          </p>
-        </div>
-        <div className="payment-layout">
-          <section>
-            <div className="pay-card">
-              <h2>Vehicle details</h2>
-              <label className="form-label">
-                Vehicle registration number
-                <input
-                  value={vehicle}
-                  onChange={(e) => setVehicle(e.target.value.toUpperCase())}
-                  placeholder="e.g. KA 01 AB 1234"
-                />
-              </label>
-              <p className="input-hint">This helps the parking attendant identify your vehicle.</p>
-            </div>
-            <div className="pay-card">
-              <h2>Choose payment method</h2>
-              <div className="payment-methods">
-                {["UPI", "Card", "NetBanking", "Wallet"].map((m) => (
-                  <button
-                    className={method === m ? "active" : ""}
-                    onClick={() => setMethod(m)}
-                    key={m}
-                  >
-                    <Icon name={m === "Card" ? "card" : m === "UPI" ? "phone" : "shield"} />
-                    {m}
-                  </button>
-                ))}
-              </div>
-              {method === "UPI" && (
-                <div className="method-panel">
-                  <label className="radio-row">
-                    <input type="radio" name="upi" defaultChecked />
-                    <span>
-                      <strong>Pay via any UPI app</strong> (GPay, PhonePe, Paytm)
-                    </span>
-                  </label>
-                </div>
-              )}
-              {method === "Card" && (
-                <div className="method-panel">
-                  <label className="form-label">
-                    Card number
-                    <input placeholder="4532 •••• •••• 8821" />
-                  </label>
-                </div>
-              )}
-              {method !== "UPI" && method !== "Card" && (
-                <div className="method-panel">
-                  <p className="input-hint">Instant redirect to {method} gateway upon confirmation.</p>
-                </div>
-              )}
-            </div>
-          </section>
-          <aside className="booking-panel">
-            <span className="kicker">Booking summary</span>
-            <h2>{lot.name}</h2>
-            <div className="booking-times">
-              <div>
-                <Icon name="pin" />
-                <span>Slot {selectedSlot} · Ground Floor</span>
-              </div>
-              <div>
-                <Icon name="calendar" />
-                <span>Tue, 24 June · 10:00 AM – 1:00 PM</span>
-              </div>
-            </div>
-            <div className="promo-row" style={{ display: "flex", gap: "8px", margin: "14px 0" }}>
-              <input
-                value={promo}
-                onChange={(e) => setPromo(e.target.value)}
-                placeholder="Promo code (try PARK20)"
-                style={{ flex: 1, padding: "10px 12px", borderRadius: "10px", border: "1px solid #d1d5db" }}
-              />
-              <Button variant="outline" onClick={applyPromo}>
-                Apply
-              </Button>
-            </div>
-            <div className="price-breakdown" style={{ display: "grid", gap: "8px", margin: "14px 0" }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Parking (3 hrs × ₹{lot.pricePerHour || 40})</span>
-                <strong>₹{basePrice}</strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Platform & GST</span>
-                <strong>₹{serviceFee}</strong>
-              </div>
-              {discount > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", color: "#16a34a" }}>
-                  <span>Promo discount</span>
-                  <strong>-₹{discount}</strong>
-                </div>
-              )}
-              <hr />
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.15rem" }}>
-                <strong>Total payable</strong>
-                <strong>₹{totalAmount}</strong>
-              </div>
-            </div>
-            <Button className="full" onClick={pay} disabled={processing}>
-              {processing ? "Processing payment..." : `Pay ₹${totalAmount}`} <Icon name="arrow" />
-            </Button>
-          </aside>
-        </div>
-      </main>
-    </>
-  );
-}
 
 function Confirmation({
   go,
@@ -2144,6 +2042,7 @@ export default function App() {
   const [loadingLots, setLoadingLots] = useState<boolean>(false);
   const [selectedLot, setSelectedLot] = useState<Lot>(fallbackLots[0]);
   const [selectedSlot, setSelectedSlot] = useState<string>("B12");
+  const [vehicleType, setVehicleType] = useState<string>("Car");
   const [holdId, setHoldId] = useState<string | null>(null);
   const [query, setQuery] = useState<string>("Bengaluru");
   const [bookings, setBookings] = useState<BookingItem[]>(fallbackBookings);
@@ -2221,6 +2120,8 @@ export default function App() {
           setQuery={setQuery}
           user={user}
           onLogout={handleLogout}
+          vehicleType={vehicleType}
+          setVehicleType={setVehicleType}
         />
       )}
       {screen === "results" && (
@@ -2237,7 +2138,13 @@ export default function App() {
         />
       )}
       {screen === "details" && (
-        <Details go={setScreen} lot={selectedLot} user={user} onLogout={handleLogout} />
+        <Details
+          go={setScreen}
+          lot={selectedLot}
+          user={user}
+          onLogout={handleLogout}
+          vehicleType={vehicleType}
+        />
       )}
       {screen === "slots" && (
         <Slots
@@ -2249,6 +2156,9 @@ export default function App() {
           toast={toast}
           user={user}
           onLogout={handleLogout}
+          bookings={bookings}
+          vehicleType={vehicleType}
+          setVehicleType={setVehicleType}
         />
       )}
       {screen === "payment" && (
@@ -2261,6 +2171,7 @@ export default function App() {
           onBookingCreated={(b) => setBookings((prev) => [b, ...prev])}
           user={user}
           onLogout={handleLogout}
+          vehicleType={vehicleType}
         />
       )}
       {screen === "confirmation" && (
