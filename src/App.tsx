@@ -1174,13 +1174,6 @@ function Slots({
     </>
   );
 }
-
-function Payment({
-  go,
-  toast,
-  lot,
-  selectedSlot,
-  holdId,
   function Payment({
   go,
   toast,
