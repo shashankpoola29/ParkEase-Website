@@ -1095,6 +1095,7 @@ function Slots({
   toast,
   user,
   onLogout,
+  bookings = [],
 }: {
   go: (s: Screen) => void;
   lot: Lot;
@@ -1104,10 +1105,29 @@ function Slots({
   toast: (m: string) => void;
   user: any;
   onLogout: () => void;
+  bookings?: BookingItem[];
 }) {
   const [floor, setFloor] = useState("Ground");
   const [liveMap, setLiveMap] = useState<Record<string, { status: string; id?: string }>>({});
   const [holding, setHolding] = useState(false);
+
+  const bookedSet = useMemo(() => {
+    const set = new Set<string>();
+    bookings.forEach((b) => {
+      if (
+        b.lot?.toLowerCase() === lot.name?.toLowerCase() &&
+        b.status?.toLowerCase() !== "cancelled" &&
+        b.slot
+      ) {
+        set.add(b.slot.toUpperCase());
+      }
+    });
+    try {
+      const saved = JSON.parse(localStorage.getItem("parkease_booked_slots") || "{}");
+      (saved[lot.name] || []).forEach((s: string) => set.add(s.toUpperCase()));
+    } catch {}
+    return set;
+  }, [bookings, lot.name]);
 
   useEffect(() => {
     if (!lot.id) return;
@@ -1118,8 +1138,13 @@ function Slots({
         list.forEach((s: any) => {
           const code = s.code || s.slotNumber || s.name;
           if (code) {
+            const isTaken =
+              s.isBooked ||
+              ["booked", "occupied", "held", "reserved"].includes(
+                String(s.status || "").toLowerCase()
+              );
             map[code] = {
-              status: s.isBooked || s.status === "booked" ? "booked" : s.type === "ev" ? "ev" : "available",
+              status: isTaken ? "booked" : s.type === "ev" ? "ev" : "available",
               id: s._id || s.id,
             };
           }
@@ -1129,7 +1154,35 @@ function Slots({
       .catch(() => {});
   }, [lot.id, floor]);
 
+  useEffect(() => {
+    const allSlots = ["A", "B", "C"].flatMap((r) =>
+      Array.from({ length: 12 }, (_, idx) => `${r}${idx + 1}`)
+    );
+    const currentStatus =
+      bookedSet.has(selectedSlot) ||
+      liveMap[selectedSlot]?.status === "booked" ||
+      slotStates[selectedSlot] === "booked" ||
+      slotStates[selectedSlot] === "disabled";
+
+    if (!selectedSlot || currentStatus) {
+      const nextFree = allSlots.find(
+        (id) =>
+          !bookedSet.has(id) &&
+          liveMap[id]?.status !== "booked" &&
+          slotStates[id] !== "booked" &&
+          slotStates[id] !== "disabled"
+      );
+      if (nextFree && nextFree !== selectedSlot) {
+        setSelectedSlot(nextFree);
+      }
+    }
+  }, [bookedSet, liveMap, selectedSlot, setSelectedSlot]);
+
   const handleProceed = async () => {
+    if (bookedSet.has(selectedSlot) || liveMap[selectedSlot]?.status === "booked") {
+      toast(`Slot ${selectedSlot} is already booked. Please choose another slot.`);
+      return;
+    }
     setHolding(true);
     try {
       const slotInfo = liveMap[selectedSlot];
@@ -1207,8 +1260,16 @@ function Slots({
                 <span className="row-label">{row}</span>
                 <div className="slot-row">
                   {Array.from({ length: 12 }, (_, idx) => `${row}${idx + 1}`).map((id, i) => {
-                    const baseState = liveMap[id]?.status || slotStates[id] || "available";
-                    const state = selectedSlot === id ? "selected" : baseState;
+                    const isLocallyBooked = bookedSet.has(id);
+                    const baseState = isLocallyBooked
+                      ? "booked"
+                      : liveMap[id]?.status || slotStates[id] || "available";
+                    const state =
+                      ["booked", "disabled"].includes(baseState)
+                        ? baseState
+                        : selectedSlot === id
+                        ? "selected"
+                        : baseState;
                     return (
                       <button
                         disabled={["booked", "disabled"].includes(state)}
@@ -1284,6 +1345,17 @@ function Slots({
   const serviceFee = 21;
   const totalAmount = Math.max(0, basePrice + serviceFee - discount);
 
+  const markSlotAsBookedLocally = (lotName: string, slotCode: string) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("parkease_booked_slots") || "{}");
+      const current: string[] = saved[lotName] || [];
+      if (!current.includes(slotCode.toUpperCase())) {
+        saved[lotName] = [...current, slotCode.toUpperCase()];
+        localStorage.setItem("parkease_booked_slots", JSON.stringify(saved));
+      }
+    } catch {}
+  };
+
   const applyPromo = async () => {
     if (!promo.trim()) return;
     try {
@@ -1338,6 +1410,8 @@ function Slots({
         }).catch(() => {});
       }
 
+      markSlotAsBookedLocally(lot.name, selectedSlot);
+
       const normalized = normalizeBooking({
         ...bookingObj,
         lot: bookingObj?.lot || lot,
@@ -1349,6 +1423,8 @@ function Slots({
       toast("Booking confirmed!");
       go("confirmation");
     } catch {
+      markSlotAsBookedLocally(lot.name, selectedSlot);
+
       const localBooking: BookingItem = {
         id: `PKG-${Math.floor(100000 + Math.random() * 900000)}`,
         lot: lot.name,
@@ -1963,6 +2039,18 @@ export default function App() {
   };
 
   const handleCancelBooking = (id: string) => {
+    const target = bookings.find((b) => b.id === id);
+    if (target) {
+      try {
+        const saved = JSON.parse(localStorage.getItem("parkease_booked_slots") || "{}");
+        if (saved[target.lot]) {
+          saved[target.lot] = saved[target.lot].filter(
+            (s: string) => s !== target.slot.toUpperCase()
+          );
+          localStorage.setItem("parkease_booked_slots", JSON.stringify(saved));
+        }
+      } catch {}
+    }
     setBookings((prev) =>
       prev.map((b) => (b.id === id ? { ...b, status: "Cancelled" } : b))
     );
