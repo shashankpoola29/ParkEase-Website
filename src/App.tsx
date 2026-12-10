@@ -24,6 +24,12 @@ type Lot = {
   image: string;
   covered: boolean;
   ev: boolean;
+  lat?: number;
+  lng?: number;
+  location?: {
+    type?: string;
+    coordinates?: [number, number]; // [lng, lat]
+  };
 };
 
 type BookingItem = {
@@ -139,6 +145,33 @@ const fallbackBookings: BookingItem[] = [
     tx: "TXN7712408",
   },
 ];
+const getGoogleMapsNavUrl = (lot: any) => {
+  const lat = lot?.lat ?? lot?.location?.coordinates?.[1];
+  const lng = lot?.lng ?? lot?.location?.coordinates?.[0];
+  const destination =
+    lat && lng
+      ? `${lat},${lng}`
+      : encodeURIComponent(`${lot?.name || lot?.lot || "Parking"}, ${lot?.area || ""}, Bengaluru`);
+  return `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving`;
+};
+
+const getGoogleMapsEmbedUrl = (lot: any) => {
+  const lat = lot?.lat ?? lot?.location?.coordinates?.[1];
+  const lng = lot?.lng ?? lot?.location?.coordinates?.[0];
+  const query =
+    lat && lng
+      ? `${lat},${lng}`
+      : encodeURIComponent(`${lot?.name || "Parking"}, ${lot?.area || ""}, Bengaluru`);
+  return `https://maps.google.com/maps?q=${query}&t=&z=16&ie=UTF8&iwloc=&output=embed`;
+};
+
+const getSlotWayfinding = (slotId: string) => {
+  const row = slotId?.charAt(0)?.toUpperCase();
+  if (row === "A") return "Level B1 · Turn left immediately after Entry Gate";
+  if (row === "B") return "Level B1 · Drive straight down central lane past EV chargers";
+  if (row === "C") return "Level B1 · Far lane near Elevator & Mall Lobby";
+  return "Level B1 · Follow green overhead bay signs";
+};
 
 function normalizeLot(raw: any, idx: number): Lot {
   const amenities: string[] = Array.isArray(raw.amenities) ? raw.amenities : [];
@@ -901,6 +934,38 @@ function Details({
               </div>
             </div>
             <div className="detail-block">
+              <div className="block-head">
+                <h2>Location & Entry Gate</h2>
+                <a
+                  href={getGoogleMapsNavUrl(lot)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontWeight: 600,
+                    fontSize: 14,
+                    textDecoration: "none",
+                  }}
+                >
+                  Open in Google Maps ↗
+                </a>
+              </div>
+              <iframe
+                title={`Map to ${lot.name}`}
+                width="100%"
+                height="240"
+                style={{ border: 0, borderRadius: 12, marginTop: 12 }}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                src={getGoogleMapsEmbedUrl(lot)}
+              />
+              <p style={{ fontSize: 13, opacity: 0.75, marginTop: 8 }}>
+                Entry Tip: Follow signs for {lot.name} Main Basement Ramp ({lot.area}, Bengaluru).
+              </p>
+            </div>
+            <div className="detail-block">
               <h2>Pricing</h2>
               <div className="pricing-table">
                 <div>
@@ -980,6 +1045,22 @@ function Details({
             <Button className="full" onClick={() => go("slots")}>
               Select a slot <Icon name="arrow" />
             </Button>
+            <a
+              href={getGoogleMapsNavUrl(lot)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn outline full"
+              style={{
+                marginTop: 10,
+                textDecoration: "none",
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Icon name="pin" size={16} /> Navigate in Google Maps ↗
+            </a>
             <p className="safe-note">
               <Icon name="shield" size={15} /> Secure booking. No payment yet.
             </p>
@@ -1491,9 +1572,35 @@ function Confirmation({
               <span>Transaction ID</span>
               <strong>{booking.tx}</strong>
             </div>
+            <div
+              style={{
+                marginTop: 6,
+                paddingTop: 12,
+                borderTop: "1px dashed #cbd5e1",
+                fontSize: 13,
+                color: "#334155",
+              }}
+            >
+              <strong>Indoor Bay Guide ({booking.slot}):</strong>{" "}
+              {getSlotWayfinding(booking.slot)}
+            </div>
           </div>
 
           <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+            <a
+              href={getGoogleMapsNavUrl(booking)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn primary"
+              style={{
+                textDecoration: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <Icon name="pin" size={18} /> Navigate in Google Maps ↗
+            </a>
             <Button onClick={handleDownload}>
               <Icon name="download" size={18} /> Download E-Ticket
             </Button>
